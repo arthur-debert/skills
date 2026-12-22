@@ -305,7 +305,7 @@ def submit(request, path, plan, slug, base, head):
 
     def own_bodies(endpoint):
         return [obj.get("body") or "" for obj in pages(request, path + endpoint)
-                if obj["user"]["login"] == slug + "[bot]"]
+                if (obj.get("user") or {}).get("login") == slug + "[bot]"]
 
     marker = plan["review"]["body"].splitlines()[0]
     if not any(body.startswith(marker) for body in own_bodies("/reviews")):
