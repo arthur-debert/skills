@@ -34,6 +34,12 @@ when GraphQL is low.
   however old. Verify every finding against the current code before changing
   anything (a later push may already fix it), and separate real breaks from CI
   flakes.
+- Reviewers, human or bot, usually know less about the plan and history than you
+  do. Push back on asks that are out of scope, like work a later step already
+  covers, and say why.
+- For each real finding, ask what caused it before you fix it, and fix the cause
+  everywhere it shows up in the PR. Patching only the line a reviewer pointed at
+  means the next review finds the same problem one file over.
 - Read `.macroscope/check-run-agents/*.md` if present before replying to
   Macroscope findings.
 - CodeRabbit is advisory: fix real bugs it catches, but never wait for it or

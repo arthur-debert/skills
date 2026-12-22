@@ -42,9 +42,18 @@ relevant checks before queuing the review.
 
 ## 2. Handle findings
 
-roborev writes the reviewer's prompt, so the reviewer does not know your intent
-or what is out of scope. Filter for it yourself. Verify each finding and its
-severity against the code:
+The reviewer knows much less than you do. It hasn't seen the plan, the history,
+or what the user asked for. If you're doing step A of a plan and it asks for
+what steps B and C will bring, say so and decline. Push back on anything out of
+scope whenever you know better: that call is yours, not the reviewer's.
+
+When a finding is real, don't just patch the line it points at. Ask what caused
+it. A path that breaks on Windows usually means paths aren't handled in an
+OS-independent way anywhere in the code you changed. Fix the cause everywhere it
+shows up in your change, or the next round finds the same bug one line further
+down.
+
+Verify each finding and its severity against the code:
 
 - `critical`: the change does not do what it is meant to do.
 - `high`: a real bug that callers will hit.

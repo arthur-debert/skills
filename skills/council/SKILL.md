@@ -28,6 +28,14 @@ Read each result with `roborev job show --job N`.
 
 - Verify each reviewer's findings against the code as results arrive, but do not
   edit files until all reviewers finish the round.
+- The reviewers know much less than you do: not the plan, not the history, not
+  what the user asked for. When one asks for something out of scope, like work
+  the next step of the plan already covers, say so and decline. That call is
+  yours.
+- For each real finding, ask what caused it before you fix it. One line that
+  breaks on Windows usually means paths are handled the wrong way all through
+  the code you changed. Fix the cause everywhere it shows up, so the next round
+  doesn't find the same bug somewhere else.
 - Treat asks for permanent tests on narrow fixes or UI polish as nits when proof
   is provided. Flag low-value or redundant tests yourself.
 - Fix real bugs and run fresh rounds until every reviewer returns `pass`, or
