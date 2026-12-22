@@ -26,16 +26,18 @@ merge it.
 2. **Prove it:** Verify every change directly (repro before/after, repo checks,
    or running the app for UI/runtime work). Delete temporary repro tests unless
    they clear the repo's testing bar.
-3. **Open the PR:** Rebase onto the latest default branch and open a real PR
-   (not a draft) with a short problem/fix summary, a Verification note
-   (`Tests kept: none` is fine), and your model/harness blurb. Attach
-   screenshots when they help and you have a way to upload them.
-4. **Babysit to ready:** Once the PR is filed, use `babysit-pr` to monitor CI
-   and review bots. Prove any fixes before pushing.
-5. **Stop at the gate:** Confirm on live GitHub that the PR is open, up to date
-   with the base branch, mergeable, not draft/`WIP:`, auto-merge is off,
-   required checks are green, and review bots/human requests are resolved. Stop
-   watching and hand off.
+3. **Open the PR:** Rebase onto the latest default branch and open a draft PR
+   with a short problem/fix summary, a Verification note (`Tests kept: none` is
+   fine), and your model/harness blurb. Attach screenshots when they help and
+   you have a way to upload them.
+4. **Review:** Run `council` on the PR and fix its real findings.
+5. **Babysit to green:** Use `babysit-pr` to monitor CI and review bots. Prove
+   any fixes before pushing.
+6. **Stop at the gate:** Confirm on live GitHub that the PR is open, up to date
+   with the base branch, mergeable, auto-merge is off, required checks are
+   green, the last `council` round passed, and review bots/human requests are
+   resolved. Then remove any `WIP:`, mark it ready (`gh pr ready`), stop
+   watching, and hand off.
 
 ## WIP on pushback
 
@@ -47,8 +49,8 @@ editing:
 2. Confirm auto-merge is off and not in a merge queue. (If already merged or
    closed, stop and report immediately.)
 3. Keep draft + `WIP:` while iterating or if handing back unresolved. Once
-   resolved and pushed, remove `WIP:` and mark ready (`gh pr ready`) so CI and
-   bots run before stopping at the gate.
+   resolved and pushed, go back through the gate: it marks the PR ready only
+   when reviews are addressed and CI checks pass.
 
 ## Handoff and blockers
 

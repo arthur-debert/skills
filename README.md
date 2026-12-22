@@ -38,16 +38,17 @@ matches the `name` field in `SKILL.md`.
 Theo Browne's [tstack](https://github.com/t3dotgg/tstack) under the MIT license
 in [`LICENSE-tstack`](LICENSE-tstack). Some call others:
 
-- `full-send` and `full-stop` use `babysit-pr`.
+- `full-send` and `full-stop` use `council` and `babysit-pr`.
 - `file-pr` uses `babysit-pr`.
 - `takeover` uses `modernize`, `file-pr`, and `babysit-pr`.
 - `babysit-pr`, `catch-up`, `council`, `file-pr`, `modernize`, and `takeover`
   use `leaving-pr-comments`.
 
-They need an authenticated [GitHub CLI](https://cli.github.com) and `python3`.
-`council` and `sol-loop` run their reviews through [roborev](https://roborev.io)
-with the Claude Code, Codex, and Antigravity (`agy`) CLIs logged in. On an open
-PR, `council` posts findings with [`bin/roborev-pr-review`](bin/README.md).
+They need an authenticated [GitHub CLI](https://cli.github.com) with
+`gh event listen`. `council` and `sol-loop` run their reviews through
+[roborev](https://roborev.io) with the Claude Code, Codex, and Antigravity
+(`agy`) CLIs logged in. On an open PR, `council` posts findings with
+[`bin/roborev-pr-review`](bin/README.md), which needs `python3`.
 
 ## Install
 

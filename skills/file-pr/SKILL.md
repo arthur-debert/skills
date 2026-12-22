@@ -58,9 +58,10 @@ substitute another model's name.
 Before submission, check the title, description, quotes, and attachments for
 secrets and private details.
 
-Open a real PR rather than a draft so review bots run. If `gh pr create` fails
+Open the PR as a draft (`gh pr create --draft`). Mark it ready (`gh pr ready`)
+only when reviews are addressed and CI checks pass. If `gh pr create` fails
 because the GraphQL rate limit is used up, open it through REST with
-`gh api repos/<owner>/<repo>/pulls -f title=... -f head=... -f base=... -F body=@<file>`.
+`gh api repos/<owner>/<repo>/pulls -f title=... -f head=... -f base=... -F draft=true -F body=@<file>`.
 If the user also asked to babysit it, continue with the `babysit-pr` skill.
 
 Do not post a follow-up PR comment unless it serves the user's request. When a

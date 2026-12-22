@@ -24,22 +24,25 @@ assume this autonomy when the user explicitly says "full send".
 2. **Prove it:** Verify every change directly (repro before/after, repo checks,
    or running the app for UI/runtime work). Delete temporary repro tests unless
    they clear the repo's testing bar.
-3. **Open the PR:** Rebase onto the latest default branch and open a real PR
-   (not a draft) with a short problem/fix summary, a Verification note
-   (`Tests kept: none` is fine), and your model/harness blurb. Attach
-   screenshots when they help and you have a way to upload them.
-4. **Babysit to green:** Once the PR is filed, use `babysit-pr` to stay active
-   through CI and review bots. Prove any fixes before pushing.
-5. **Merge:** When the merge gate passes, merge via the repo's normal method
-   (never `--admin`). If a merge queue or auto-merge is used, wait until GitHub
-   shows the PR as merged.
-6. **Report:** Share the PR link, merge commit, proof, and decisions made.
+3. **Open the PR:** Rebase onto the latest default branch and open a draft PR
+   with a short problem/fix summary, a Verification note (`Tests kept: none` is
+   fine), and your model/harness blurb. Attach screenshots when they help and
+   you have a way to upload them.
+4. **Review:** Run `council` on the PR and fix its real findings.
+5. **Babysit to green:** Use `babysit-pr` to stay active through CI and review
+   bots. Prove any fixes before pushing.
+6. **Merge:** When the merge gate passes, mark the PR ready (`gh pr ready`) and
+   merge via the repo's normal method (never `--admin`). If a merge queue or
+   auto-merge is used, wait until GitHub shows the PR as merged.
+7. **Report:** Share the PR link, merge commit, proof, and decisions made.
 
 ## Merge gate
 
 All true on the latest commit:
 
 - Proof covers every change in the diff.
+- The last `council` round passed: every reviewer returned `pass`, or only has
+  findings you verified as nits or disputed with evidence.
 - Required checks are green and review bots finished (each finding fixed or
   dismissed with a reason; ignore bot "needs human review" stamps if confident).
 - No human review still requests changes.

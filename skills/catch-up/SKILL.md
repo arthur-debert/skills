@@ -41,7 +41,7 @@ work is still needed or when dropping is a borderline call.
    recorded handle (task ID, PID after checking its command line, DB/branch
    name) — never by port, process name, or pattern. Leave shared data, unhandled
    items, and user-owned dirty worktree files untouched and note them. Stop any
-   `pr-wait` watcher on the closed PR.
+   `gh event listen` watching the closed PR.
 4. **Report:** If every close and comment succeeded, post a brief receipt. On
    any failure, report the blocker.
 
