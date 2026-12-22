@@ -267,6 +267,9 @@ def plan_review(row, files, head):
             body += f"\n\n<!-- roborev-file:{key}:{index} -->"
             file_comments.append({"path": path, "body": body, "subject_type": "file", "commit_id": head})
         else:
+            if location == path and start:
+                span = f"{start}-{end}" if end and end != start else str(start)
+                location = f"{path}:{span}"
             if location:
                 body += f"\n\nReported location: {location}"
             other.append(body)
@@ -349,23 +352,32 @@ def publish(row, repo, path, dry_run):
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, allow_abbrev=False,
+        usage="%(prog)s https://github.com/OWNER/REPO/pull/NUMBER (--agent AGENT | --job JOB) "
+              "[--repo REPO] [--dry-run] [roborev review options]",
         epilog="Other options go to `roborev review`, for example --reasoning max, "
                "--model NAME, --type security or --min-severity high.")
-    parser.add_argument("pr", help="https://github.com/OWNER/REPO/pull/NUMBER")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--agent", choices=APPS, help="enqueue a review of this PR and publish it")
     mode.add_argument("--job", type=int, help="publish or resume an existing RoboRev job")
     parser.add_argument("--repo", default=".", help="local checkout containing the PR commits (for --agent)")
     parser.add_argument("--dry-run", action="store_true", help="prepare the review without posting to GitHub")
-    args, extra = parser.parse_known_args()
+    # Take the PR URL out first: a forwarded option's value, such as `max` in
+    # `--reasoning max`, would otherwise be read as the PR.
+    argv = sys.argv[1:]
+    urls = [arg for arg in argv if PR_URL.fullmatch(arg)]
+    if len(urls) != 1:
+        parser.error("Supply one github.com pull request URL")
+    argv.remove(urls[0])
+    args, extra = parser.parse_known_args(argv)
+    args.pr = urls[0]
     owned = sorted({flag(arg) for arg in extra} & OWN_FLAGS)
     if owned:
         parser.error(f"roborev-pr-review does not accept {', '.join(owned)}")
     if extra and args.job is not None:
         parser.error("--job publishes an existing review; roborev options apply only with --agent")
     target = PR_URL.fullmatch(args.pr)
-    if not target or (args.job is not None and args.job <= 0):
-        parser.error("Supply a github.com pull request URL and a positive job ID when using --job")
+    if args.job is not None and args.job <= 0:
+        parser.error("Supply a positive job ID with --job")
     repo, number = target.groups()
     path = f"/repos/{repo}/pulls/{number}"
     job_id = str(args.job) if args.job else start_job(repo, path, args.agent, args.pr, args.repo,

@@ -35,9 +35,11 @@ merge it.
    any fixes before pushing.
 6. **Stop at the gate:** Confirm on live GitHub that the PR is open, up to date
    with the base branch, mergeable, auto-merge is off, required checks are
-   green, the last `council` round passed, and review bots/human requests are
-   resolved. Then remove any `WIP:`, mark it ready (`gh pr ready`), stop
-   watching, and hand off.
+   green, the last `council` round passed (run another if behavior code changed
+   after it), and review bots/human requests are resolved. Then remove any
+   `WIP:` and mark it ready (`gh pr ready`). Some CI jobs and review bots skip
+   drafts: wait for the checks and reviews the flip starts, then stop watching
+   and hand off.
 
 ## WIP on pushback
 

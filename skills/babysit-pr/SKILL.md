@@ -30,9 +30,10 @@ when GraphQL is low.
 
 ## Reviews and CI
 
-- Act only on checks and comments newer than the latest push. Verify every bot
-  finding against the code before changing anything, and separate real breaks
-  from CI flakes.
+- Act on checks from the latest push and on every unresolved review thread,
+  however old. Verify every finding against the current code before changing
+  anything (a later push may already fix it), and separate real breaks from CI
+  flakes.
 - Read `.macroscope/check-run-agents/*.md` if present before replying to
   Macroscope findings.
 - CodeRabbit is advisory: fix real bugs it catches, but never wait for it or
@@ -45,11 +46,14 @@ when GraphQL is low.
 
 ## Base branch and merge
 
-- Run `git fetch` and check `main` before calling the PR ready or merging;
-  `gh event listen` does not report the base branch moving. Rebase if `BEHIND`,
-  `DIRTY`, or if new base commits touch this PR's files.
+- Run `git fetch` and check the PR's base branch before calling the PR ready or
+  merging; `gh event listen` does not report the base branch moving. Rebase if
+  `BEHIND`, `DIRTY`, or if new base commits touch this PR's files.
 - If another PR makes this one obsolete, stop the watcher, report it, and ask
   before closing unless closure was authorized.
 - When reviews are addressed and required checks are green, mark a draft PR
-  ready (`gh pr ready`). Merge only if explicitly requested; otherwise stop the
-  watcher and report that the PR is ready.
+  ready (`gh pr ready`), unless `full-send` or `full-stop` is driving the PR:
+  their gate does that. Some CI jobs and review bots skip drafts, so keep
+  watching after the flip until the checks and reviews it starts finish. Merge
+  only if explicitly requested; otherwise stop the watcher and report that the
+  PR is ready.

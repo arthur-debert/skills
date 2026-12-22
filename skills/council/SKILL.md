@@ -19,7 +19,8 @@ the user names.
   `--reasoning max` or `--type security`, go straight to `roborev review`.
 - **No PR:** Run
   `roborev review --repo <abs path> --branch --base <base sha> --agent <claude-code|codex|gemini> --panel none --reasoning high`
-  once per agent, and note each job ID from `Enqueued job N`.
+  once per agent, note each job ID from `Enqueued job N`, and wait for each with
+  `roborev job wait --job N`.
 
 Read each result with `roborev job show --job N`.
 
