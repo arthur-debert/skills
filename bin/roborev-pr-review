@@ -18,9 +18,10 @@ import uuid
 
 APPS = {"claude": "CLAUDE", "codex": "CODEX", "agy": "AGY"}
 ROBOREV_AGENTS = {"claude": "claude-code", "codex": "codex", "agy": "gemini"}
-# The wrapper sets the reviewed range and the agent itself; publishing checks that
-# the review covers exactly the PR diff.
-OWN_FLAGS = {"--branch", "--base", "--dirty", "--since", "--sha", "--wait", "--local"}
+# The wrapper sets the reviewed range itself, and publishing checks that the review
+# covers exactly the PR diff. It also reads the job ID from roborev's normal output.
+OWN_FLAGS = {"--branch", "--base", "--dirty", "--since", "--sha", "--wait", "--local",
+             "--quiet", "-q"}
 # roborev applies a panel member's configured model and reasoning, not these flags.
 PANEL_OVERRIDES = {"--model", "--reasoning", "--fast", "--panel"}
 PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/([1-9]\d*)/?", re.ASCII)
@@ -150,21 +151,25 @@ def roborev_options(agent, extra):
 
 
 def flag(arg):
-    return arg.split("=", 1)[0] if arg.startswith("--") else None
+    return arg.split("=", 1)[0] if arg.startswith("-") else None
 
 
-def start_job(repo, path, agent, url, checkout, extra):
-    remote = verify_repo(checkout, repo)
-    pr = json.loads(run(["gh", "api", "--hostname", "github.com", path]))
-    base, head = pr_state(pr)
+def merge_base(checkout, remote, path, base, head):
     try:
-        git(checkout, "merge-base", base, head)
+        return git(checkout, "merge-base", base, head)
     except Error:
         # Fetch the requested objects without moving the user's branches or checkout.
         number = path.rsplit("/", 1)[1]
         git(checkout, "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
             remote, base, f"refs/pull/{number}/head")
-        git(checkout, "merge-base", base, head)
+        return git(checkout, "merge-base", base, head)
+
+
+def start_job(repo, path, agent, url, checkout, extra, dry_run):
+    remote = verify_repo(checkout, repo)
+    pr = json.loads(run(["gh", "api", "--hostname", "github.com", path]))
+    base, head = pr_state(pr)
+    merge_base(checkout, remote, path, base, head)
     options = roborev_options(agent, extra)
     queued = subprocess.run(["roborev", "review", "--repo", checkout, "--branch=" + head,
                              "--base", base, *options], stdout=subprocess.PIPE,
@@ -175,7 +180,8 @@ def start_job(repo, path, agent, url, checkout, extra):
     if not match:
         raise Error("Could not identify the enqueued job. Inspect roborev job list before retrying")
     job_id = match[1]
-    print(f"Queued {agent} job {job_id}. Resume: roborev-pr-review {url} --job {job_id}", flush=True)
+    resume = f"roborev-pr-review {url} --job {job_id}" + (" --dry-run" if dry_run else "")
+    print(f"Queued {agent} job {job_id}. Resume: {resume}", flush=True)
     return job_id
 
 
@@ -271,14 +277,14 @@ def plan_review(row, files, head):
                        "comments": inline}, "files": file_comments}
 
 
-def verify_range(row, base, head):
+def verify_range(row, remote, path, base, head):
     job = row["job"]
-    merge_base = git(job["repo_path"], "merge-base", base, head)
+    fork = merge_base(job["repo_path"], remote, path, base, head)
     ref = job["git_ref"]
     if ref == head and job["job_type"] == "review":
-        if git(job["repo_path"], "rev-parse", head + "^1") == merge_base:
+        if git(job["repo_path"], "rev-parse", head + "^1") == fork:
             return
-    if job["job_type"] == "range" and ref in (merge_base + ".." + head, merge_base + "..." + head):
+    if job["job_type"] == "range" and ref in (fork + ".." + head, fork + "..." + head):
         return
     raise Error(f"Job {row['job_id']} does not cover the current PR diff; start a fresh review")
 
@@ -317,11 +323,11 @@ def publish(row, repo, path, dry_run):
     agent = identity(row)
     if row["job"]["job_type"] not in ("review", "range"):
         raise Error("Only committed code reviews can be published")
-    verify_repo(row["job"]["repo_path"], repo)
+    remote = verify_repo(row["job"]["repo_path"], repo)
     with installation(agent, repo, write=not dry_run) as (slug, request):
         pr = request("GET", path)
         base, head = pr_state(pr)
-        verify_range(row, base, head)
+        verify_range(row, remote, path, base, head)
         files = {f["filename"]: right_hunks(f.get("patch") or "")
                  for f in pages(request, path + "/files")}
         if len(files) != pr["changed_files"]:
@@ -354,7 +360,7 @@ def main():
     args, extra = parser.parse_known_args()
     owned = sorted({flag(arg) for arg in extra} & OWN_FLAGS)
     if owned:
-        parser.error(f"roborev-pr-review sets {', '.join(owned)} itself")
+        parser.error(f"roborev-pr-review does not accept {', '.join(owned)}")
     if extra and args.job is not None:
         parser.error("--job publishes an existing review; roborev options apply only with --agent")
     target = PR_URL.fullmatch(args.pr)
@@ -362,7 +368,8 @@ def main():
         parser.error("Supply a github.com pull request URL and a positive job ID when using --job")
     repo, number = target.groups()
     path = f"/repos/{repo}/pulls/{number}"
-    job_id = str(args.job) if args.job else start_job(repo, path, args.agent, args.pr, args.repo, extra)
+    job_id = str(args.job) if args.job else start_job(repo, path, args.agent, args.pr, args.repo,
+                                                      extra, args.dry_run)
     errors = []
     root = load_job(job_id)
     for member in member_ids(root):

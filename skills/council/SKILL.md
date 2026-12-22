@@ -30,8 +30,10 @@ Read each result with `roborev job show --job N`.
 - Treat asks for permanent tests on narrow fixes or UI polish as nits when proof
   is provided. Flag low-value or redundant tests yourself.
 - Fix real bugs and run fresh rounds until every reviewer returns `pass`, or
-  only has findings you verified as nits or disputed with evidence. Reply to
-  each PR thread you decline (`leaving-pr-comments`).
+  only has findings you verified as nits or disputed with evidence. Commit the
+  fixes before each round, and push them when a PR is open: reviewers only see
+  committed code, and `roborev-pr-review` reviews the PR's head on GitHub. Reply
+  to each PR thread you decline (`leaving-pr-comments`).
 - Fight scope creep: never add tests or helpers just to chase nits. If the PR
   size starts to grow meaningfully from review changes, stop immediately and
   check with the user.

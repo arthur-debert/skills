@@ -10,10 +10,12 @@ description:
 ## Waiting
 
 Never write your own polling or `sleep` loop. Use one watcher per PR: handle
-current checks and comments first, then run
-`scripts/pr-wait <pr> [--repo owner/name] [--until ready|green|any-change]` from
-this skill's directory (exit 0 = ready/merged, 1 = needs action, 2 = bad input).
-Stop the watcher before handing off, blocking, or asking the user a question.
+current checks and comments first, then run this skill's `scripts/pr-wait` with
+the PR URL:
+`<skill dir>/scripts/pr-wait <pr url> [--until ready|green|any-change]` (exit 0
+= the `--until` condition is met or the PR merged, 1 = needs action, 2 = bad
+input). A bare PR number takes the repo from the current directory. Stop the
+watcher before handing off, blocking, or asking the user a question.
 
 If a wake needs no action, end your turn silently (never post "still waiting").
 If watching fails on GitHub rate limits, check

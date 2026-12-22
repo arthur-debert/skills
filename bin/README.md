@@ -27,7 +27,8 @@ configured model and reasoning and ignores `--model` and `--reasoning`, so
 either flag (or `--fast`) runs that agent with `--panel none` instead. The
 wrapper refuses `--branch`, `--base`, `--dirty`, `--since`, `--sha`, `--wait`
 and `--local`: it sets the reviewed range itself, and publishing checks that the
-review covers exactly the PR diff.
+review covers exactly the PR diff. It also refuses `--quiet`, because it reads
+the job ID from roborev's output.
 
 Add `--repo /path/to/checkout` when calling from elsewhere. The command uses
 `gh` to read the PR, fetches missing commits, and queues the diff between its

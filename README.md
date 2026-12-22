@@ -38,12 +38,11 @@ matches the `name` field in `SKILL.md`.
 Theo Browne's [tstack](https://github.com/t3dotgg/tstack) under the MIT license
 in [`LICENSE-tstack`](LICENSE-tstack). Some call others:
 
-- `full-send` uses `sol-loop`, `file-pr`, and `babysit-pr`.
-- `full-stop` uses `full-send`.
-- `takeover` uses `modernize`, `file-pr`, `babysit-pr`, and
-  `leaving-pr-comments`.
-- `file-pr`, `babysit-pr`, `modernize`, and `catch-up` use
-  `leaving-pr-comments`.
+- `full-send` and `full-stop` use `babysit-pr`.
+- `file-pr` uses `babysit-pr`.
+- `takeover` uses `modernize`, `file-pr`, and `babysit-pr`.
+- `babysit-pr`, `catch-up`, `council`, `file-pr`, `modernize`, and `takeover`
+  use `leaving-pr-comments`.
 
 They need an authenticated [GitHub CLI](https://cli.github.com) and `python3`.
 `council` and `sol-loop` run their reviews through [roborev](https://roborev.io)
