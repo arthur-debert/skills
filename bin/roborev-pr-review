@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""Publish RoboRev findings as pull-request review threads using the reviewing agent's App."""
+import argparse
+import base64
+import contextlib
+import fcntl
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+APPS = {"claude": "CLAUDE", "codex": "CODEX", "agy": "AGY"}
+ROBOREV_AGENTS = {"claude": "claude-code", "codex": "codex", "agy": "gemini"}
+# The wrapper sets the reviewed range itself, and publishing checks that the review
+# covers exactly the PR diff. It also reads the job ID from roborev's normal output.
+OWN_FLAGS = {"--branch", "--base", "--dirty", "--since", "--sha", "--wait", "--local",
+             "--quiet", "-q"}
+# roborev applies a panel member's configured model and reasoning, not these flags.
+PANEL_OVERRIDES = {"--model", "--reasoning", "--fast", "--panel"}
+PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/([1-9]\d*)/?", re.ASCII)
+
+
+class Error(Exception):
+    pass
+
+
+class GitHubError(Error):
+    def __init__(self, method, path, response):
+        self.status = response.status
+        super().__init__(f"GitHub {method} {path.split('?')[0]} returned {self.status} "
+                         f"(request {response.getheader('X-GitHub-Request-Id')})")
+
+
+def run(args, **kwargs):
+    result = subprocess.run(args, capture_output=True, **kwargs)
+    if result.returncode:
+        raise Error(f"{args[0]} {args[1]} failed (exit {result.returncode})")
+    return result.stdout
+
+
+def api(token, method, path, data=None):
+    # Keep authorization on api.github.com even if an endpoint returns a redirect.
+    conn = http.client.HTTPSConnection("api.github.com", timeout=40)
+    headers = {"User-Agent": "roborev-pr-review", "Accept": "application/vnd.github+json",
+               "Authorization": "Bearer " + token, "X-GitHub-Api-Version": "2022-11-28"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    try:
+        conn.request(method, path, json.dumps(data) if data is not None else None, headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        if not 200 <= resp.status < 300:
+            # Error bodies may echo submitted data. Report the request ID instead.
+            raise GitHubError(method, path, resp)
+        return json.loads(raw) if raw else None
+    finally:
+        conn.close()
+
+
+def encode(value):
+    return base64.urlsafe_b64encode(value).rstrip(b"=")
+
+
+def app_jwt(agent):
+    prefix = APPS[agent] + "_REVIEW_APP_"
+    secrets = json.loads(run(["doppler", "secrets", "get", prefix + "ID", prefix + "PRIVATE_KEY",
+                              "-p", "github", "-c", "prd", "--json", "--no-check-version"],
+                             cwd="/"))
+    pem = secrets[prefix + "PRIVATE_KEY"]["computed"].replace("\\n", "\n").encode()
+    now = int(time.time())
+    claims = {"iss": secrets[prefix + "ID"]["computed"], "iat": now - 60, "exp": now + 480}
+    message = encode(b'{"alg":"RS256","typ":"JWT"}') + b"." + encode(json.dumps(claims).encode())
+    # Only the public signing input goes on disk. OpenSSL reads the key from stdin.
+    with tempfile.NamedTemporaryFile() as payload:
+        payload.write(message)
+        payload.flush()
+        signature = run(["openssl", "dgst", "-sha256", "-sign", "/dev/stdin", payload.name],
+                        input=pem)
+    return (message + b"." + encode(signature)).decode()
+
+
+@contextlib.contextmanager
+def installation(agent, repo, write):
+    jwt = app_jwt(agent)
+    slug = api(jwt, "GET", "/app")["slug"]
+    try:
+        inst = api(jwt, "GET", f"/repos/{repo}/installation")
+    except GitHubError as err:
+        if err.status == 404:
+            raise Error(f"{slug} has no installation granting access to {repo}. "
+                        f"Configure https://github.com/apps/{slug}/installations/new") from None
+        raise
+    if inst["permissions"].get("pull_requests") != "write":
+        raise Error(f"{slug} needs Pull requests: write on {repo}")
+    perms = {"pull_requests": "write" if write else "read"}
+    token = api(jwt, "POST", f"/app/installations/{inst['id']}/access_tokens",
+                {"repositories": [repo.split("/")[1]], "permissions": perms})["token"]
+    try:
+        yield slug, lambda method, path, data=None: api(token, method, path, data)
+    finally:
+        try:
+            api(token, "DELETE", "/installation/token")
+        except (Error, OSError, http.client.HTTPException):
+            print("Installation token revocation failed; the token expires on GitHub.", file=sys.stderr)
+
+
+def pages(request, path):
+    page = 1
+    while True:
+        rows = request("GET", f"{path}?per_page=100&page={page}")
+        yield from rows
+        if len(rows) < 100:
+            return
+        page += 1
+
+
+def git(repo_path, *args):
+    return run(["git", "-C", repo_path, *args]).decode().strip()
+
+
+def verify_repo(repo_path, name):
+    permitted = {f"https://github.com/{name}", f"git@github.com:{name}",
+                 f"ssh://git@github.com/{name}"}
+    permitted = {u.lower() for u in permitted}
+    for remote in git(repo_path, "remote").splitlines():
+        if remote in ("origin", "upstream"):
+            url = git(repo_path, "remote", "get-url", remote).rstrip("/").removesuffix(".git")
+            if url.lower() in permitted:
+                return remote
+    raise Error(f"The reviewed checkout must have {name} as its GitHub origin or upstream")
+
+
+def pr_state(pr):
+    if pr["state"] != "open":
+        raise Error("The pull request is closed")
+    return pr["base"]["sha"], pr["head"]["sha"]
+
+
+def roborev_options(agent, extra):
+    if agent != "agy" and not any(flag(arg) in PANEL_OVERRIDES for arg in extra):
+        return ["--panel", agent + "_peer", *extra]
+    panel = [] if "--panel" in map(flag, extra) else ["--panel", "none"]
+    return ["--agent", ROBOREV_AGENTS[agent], *panel, *extra]
+
+
+def flag(arg):
+    return arg.split("=", 1)[0] if arg.startswith("-") else None
+
+
+def merge_base(checkout, remote, path, base, head):
+    try:
+        return git(checkout, "merge-base", base, head)
+    except Error:
+        # Fetch the requested objects without moving the user's branches or checkout.
+        number = path.rsplit("/", 1)[1]
+        git(checkout, "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+            remote, base, f"refs/pull/{number}/head")
+        return git(checkout, "merge-base", base, head)
+
+
+def start_job(repo, path, agent, url, checkout, extra, dry_run):
+    remote = verify_repo(checkout, repo)
+    pr = json.loads(run(["gh", "api", "--hostname", "github.com", path]))
+    base, head = pr_state(pr)
+    merge_base(checkout, remote, path, base, head)
+    options = roborev_options(agent, extra)
+    queued = subprocess.run(["roborev", "review", "--repo", checkout, "--branch=" + head,
+                             "--base", base, *options], stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
+    if queued.returncode:
+        raise Error(queued.stdout.strip() or "RoboRev could not enqueue this review")
+    match = re.search(r"^Enqueued job (\d+)\b", queued.stdout, re.M)
+    if not match:
+        raise Error("Could not identify the enqueued job. Inspect roborev job list before retrying")
+    job_id = match[1]
+    resume = f"roborev-pr-review {url} --job {job_id}" + (" --dry-run" if dry_run else "")
+    print(f"Queued {agent} job {job_id}. Resume: {resume}", flush=True)
+    return job_id
+
+
+def load_job(job_id):
+    # A completed review with findings and a failed invocation can both make wait exit 1.
+    wait = subprocess.run(["roborev", "job", "wait", "--quiet", "--job", job_id],
+                          stdout=subprocess.DEVNULL)
+    if wait.returncode not in (0, 1):
+        raise Error(f"Waiting for job {job_id} failed (exit {wait.returncode})")
+    row = json.loads(run(["roborev", "job", "show", "--json", "--job", job_id]))
+    if row.get("job", {}).get("status") != "done":
+        raise Error(f"Job {job_id} did not complete successfully")
+    return row
+
+
+def member_ids(row):
+    if row["job"].get("panel_role") != "synthesis":
+        return [row["job_id"]]
+    members = (row.get("panel") or {}).get("members")
+    if not members:
+        raise Error("Panel member records unavailable. Supply the individual review job ID")
+    return [member["job_id"] for member in members]
+
+
+def identity(row):
+    agent = row["agent"]
+    if agent == "gemini":
+        args = shlex.split(row["job"].get("command_line", ""))
+        if args and Path(args[0]).name == "agy":
+            return "agy"
+    if agent in ("claude-code", "codex"):
+        return {"claude-code": "claude", "codex": "codex"}[agent]
+    raise Error(f"No matching reviewer App for job {row['job_id']} ({agent})")
+
+
+def right_hunks(patch):
+    hunks = []
+    for line in patch.split("\n"):
+        header = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", line)
+        if header:
+            # Count only lines actually provided; GitHub can truncate a patch.
+            line_no = int(header[1])
+            hunks.append(set())
+        elif hunks and line.startswith((" ", "+")):
+            hunks[-1].add(line_no)
+            line_no += 1
+    return hunks
+
+
+def plan_review(row, files, head):
+    doc = row.get("structured_output") or {}
+    if doc.get("schema_version") not in (1, 2, 3, 4) or not isinstance(doc.get("findings"), list):
+        raise Error(f"Job {row['job_id']} has no supported structured findings. Its output is in RoboRev")
+    key = str(uuid.UUID(row["uuid"]))
+    marker = f"<!-- roborev-review:{key} -->"
+    inline, file_comments, other = [], [], []
+    for index, finding in enumerate(doc["findings"], 1):
+        path = finding.get("file")
+        start = finding.get("start_line")
+        end = finding.get("end_line") or start
+        location = finding.get("location") or path
+        if not path and isinstance(location, str):
+            parsed = re.fullmatch(r"(.+?):(\d+)(?:-(\d+))?", location)
+            if parsed:
+                path, start = parsed[1], int(parsed[2])
+                end = int(parsed[3]) if parsed[3] else start
+            elif location in files:
+                path = location
+        body = f"**{finding['severity'].capitalize()}** · {finding['problem']}"
+        if finding.get("fix"):
+            body += "\n\nSuggested fix: " + finding["fix"]
+        if path in files:
+            hunk = next((h for h in files[path] if start in h), None)
+            if hunk is not None:
+                comment = {"path": path, "line": start, "side": "RIGHT", "body": body}
+                if isinstance(end, int) and end > start and end in hunk:
+                    comment.update(line=end, start_line=start, start_side="RIGHT")
+                inline.append(comment)
+                continue
+            if start:
+                span = f"{start}-{end}" if end and end != start else str(start)
+                body += f"\n\nReported location: {path}:{span}"
+            body += f"\n\n<!-- roborev-file:{key}:{index} -->"
+            file_comments.append({"path": path, "body": body, "subject_type": "file", "commit_id": head})
+        else:
+            if location == path and start:
+                span = f"{start}-{end}" if end and end != start else str(start)
+                location = f"{path}:{span}"
+            if location:
+                body += f"\n\nReported location: {location}"
+            other.append(body)
+    summary = [marker, doc.get("summary") or "RoboRev review completed."]
+    if other:
+        summary += ["### Findings without a changed file", *other]
+    return {"review": {"commit_id": head, "event": "COMMENT", "body": "\n\n".join(summary),
+                       "comments": inline}, "files": file_comments}
+
+
+def verify_range(row, remote, path, base, head):
+    job = row["job"]
+    fork = merge_base(job["repo_path"], remote, path, base, head)
+    ref = job["git_ref"]
+    if ref == head and job["job_type"] == "review":
+        if git(job["repo_path"], "rev-parse", head + "^1") == fork:
+            return
+    if job["job_type"] == "range" and ref in (fork + ".." + head, fork + "..." + head):
+        return
+    raise Error(f"Job {row['job_id']} does not cover the current PR diff; start a fresh review")
+
+
+def save_plan(directory, plan):
+    with tempfile.NamedTemporaryFile("w", dir=directory, delete=False) as f:
+        json.dump(plan, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    dest = directory / "review.json"
+    os.replace(f.name, dest)
+    return dest
+
+
+def submit(request, path, plan, slug, base, head):
+    def current():
+        if pr_state(request("GET", path)) != (base, head):
+            raise Error("The PR changed during publication. Review its current diff")
+
+    def own_bodies(endpoint):
+        return [obj.get("body") or "" for obj in pages(request, path + endpoint)
+                if (obj.get("user") or {}).get("login") == slug + "[bot]"]
+
+    marker = plan["review"]["body"].splitlines()[0]
+    if not any(body.startswith(marker) for body in own_bodies("/reviews")):
+        current()
+        request("POST", path + "/reviews", plan["review"])
+    if plan["files"]:
+        existing = own_bodies("/comments")
+        for comment in plan["files"]:
+            if not any(body.endswith(comment["body"].splitlines()[-1]) for body in existing):
+                current()
+                request("POST", path + "/comments", comment)
+
+
+def publish(row, repo, path, dry_run):
+    agent = identity(row)
+    if row["job"]["job_type"] not in ("review", "range"):
+        raise Error("Only committed code reviews can be published")
+    remote = verify_repo(row["job"]["repo_path"], repo)
+    with installation(agent, repo, write=not dry_run) as (slug, request):
+        pr = request("GET", path)
+        base, head = pr_state(pr)
+        verify_range(row, remote, path, base, head)
+        files = {f["filename"]: right_hunks(f.get("patch") or "")
+                 for f in pages(request, path + "/files")}
+        if len(files) != pr["changed_files"]:
+            raise Error("GitHub did not return the full list of changed files")
+        plan = plan_review(row, files, head)
+        state = Path(os.environ.get("ROBOREV_DATA_DIR") or Path.home() / ".roborev")
+        folder = state / "pr-reviews" / repo / path.rsplit("/", 1)[1] / str(uuid.UUID(row["uuid"]))
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with (folder / ".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            dest = save_plan(folder, plan)
+            print(f"{slug}[bot]: {len(plan['review']['comments'])} inline, {len(plan['files'])} file-level. {dest}",
+                  flush=True)
+            if not dry_run:
+                submit(request, path, plan, slug, base, head)
+                print(f"Published or already present: {pr['html_url']}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, allow_abbrev=False,
+        usage="%(prog)s https://github.com/OWNER/REPO/pull/NUMBER (--agent AGENT | --job JOB) "
+              "[--repo REPO] [--dry-run] [roborev review options]",
+        epilog="Other options go to `roborev review`, for example --reasoning max, "
+               "--model NAME, --type security or --min-severity high.")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--agent", choices=APPS, help="enqueue a review of this PR and publish it")
+    mode.add_argument("--job", type=int, help="publish or resume an existing RoboRev job")
+    parser.add_argument("--repo", default=".", help="local checkout containing the PR commits (for --agent)")
+    parser.add_argument("--dry-run", action="store_true", help="prepare the review without posting to GitHub")
+    # Take the PR URL out first: a forwarded option's value, such as `max` in
+    # `--reasoning max`, would otherwise be read as the PR.
+    argv = sys.argv[1:]
+    if "-h" in argv or "--help" in argv:
+        parser.parse_args(["--help"])
+    urls = [arg for arg in argv if PR_URL.fullmatch(arg)]
+    if len(urls) != 1:
+        parser.error("Supply one github.com pull request URL")
+    argv.remove(urls[0])
+    args, extra = parser.parse_known_args(argv)
+    args.pr = urls[0]
+    owned = sorted({flag(arg) for arg in extra} & OWN_FLAGS)
+    if owned:
+        parser.error(f"roborev-pr-review does not accept {', '.join(owned)}")
+    if extra and args.job is not None:
+        parser.error("--job publishes an existing review; roborev options apply only with --agent")
+    target = PR_URL.fullmatch(args.pr)
+    if args.job is not None and args.job <= 0:
+        parser.error("Supply a positive job ID with --job")
+    repo, number = target.groups()
+    path = f"/repos/{repo}/pulls/{number}"
+    job_id = str(args.job) if args.job else start_job(repo, path, args.agent, args.pr, args.repo,
+                                                      extra, args.dry_run)
+    errors = []
+    root = load_job(job_id)
+    for member in member_ids(root):
+        try:
+            row = root if member == root["job_id"] else load_job(str(member))
+            publish(row, repo, path, args.dry_run)
+        except (Error, OSError, http.client.HTTPException) as err:
+            errors.append(f"Job {member}: {err}")
+    if errors:
+        raise Error("\n".join(errors))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Error, OSError, http.client.HTTPException, ValueError, KeyError) as exc:
+        sys.exit(str(exc))
