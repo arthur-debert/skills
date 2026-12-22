@@ -1,0 +1,56 @@
+---
+name: council
+description: Trigger this if the user says 'council'.
+---
+
+# Council
+
+Before auditing, address outstanding PR comments, fix known issues, and run
+checks (skip fixes to code being replaced).
+
+Run three roborev reviews in parallel, one per provider, at high reasoning
+effort: Claude, Codex (GPT Sol), and Antigravity (Gemini), or whichever agents
+the user names.
+
+- **PR open:** Run `roborev-pr-review <pr url> --agent claude`, `--agent codex`,
+  and `--agent agy --reasoning high`, in the background. Claude and Codex
+  already review at high effort. Each posts its findings as review threads from
+  its own GitHub App and prints its job ID. Other options, such as
+  `--reasoning max` or `--type security`, go straight to `roborev review`.
+- **No PR:** Run
+  `roborev review --repo <abs path> --branch --base <base sha> --agent <claude-code|codex|gemini> --panel none --reasoning high`
+  once per agent, and note each job ID from `Enqueued job N`.
+
+Read each result with `roborev job show --job N`.
+
+## Running rounds
+
+- Verify each reviewer's findings against the code as results arrive, but do not
+  edit files until all reviewers finish the round.
+- Treat asks for permanent tests on narrow fixes or UI polish as nits when proof
+  is provided. Flag low-value or redundant tests yourself.
+- Fix real bugs and run fresh rounds until every reviewer returns `pass`, or
+  only has findings you verified as nits or disputed with evidence. Reply to
+  each PR thread you decline (`leaving-pr-comments`).
+- Fight scope creep: never add tests or helpers just to chase nits. If the PR
+  size starts to grow meaningfully from review changes, stop immediately and
+  check with the user.
+
+## Reporting
+
+Report all results in the thread. If a PR is open, edit the PR description (do
+not post a comment) to place this table before the final attribution line:
+
+```markdown
+## Council review
+
+Rounds: 2
+
+| Reviewer    | Round 1                 | Round 2 |
+| ----------- | ----------------------- | ------- |
+| Claude Opus | fail (1 high, 2 medium) | pass    |
+| GPT Sol     | fail (1 critical)       | pass    |
+| Gemini Pro  | pass (1 low)            | pass    |
+```
+
+Write `no verdict` if a review returns none; never invent one.
