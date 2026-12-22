@@ -50,9 +50,10 @@ severity against the code:
 - `high`: a real bug that callers will hit.
 - `medium` and `low`: nits, unless you confirm a real bug callers will hit.
 
-Rare edge cases, other paths, style, or bare "add a test" asks are nits no
-matter how they are labeled. Only take a test request if you can name the
-realistic regression and why existing checks miss it.
+Rare edge cases, other paths, style, or bare "add a test" asks are nits however
+they are labeled, unless you confirm data loss, a security hole, or corruption.
+Only take a test request if you can name the realistic regression and why
+existing checks miss it.
 
 - **Agree:** Make the smallest fix (prefer deleting or narrowing code over
   adding helpers, caches, or options) and prove it works. Keep a permanent test

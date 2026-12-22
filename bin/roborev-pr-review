@@ -364,6 +364,8 @@ def main():
     # Take the PR URL out first: a forwarded option's value, such as `max` in
     # `--reasoning max`, would otherwise be read as the PR.
     argv = sys.argv[1:]
+    if "-h" in argv or "--help" in argv:
+        parser.parse_args(["--help"])
     urls = [arg for arg in argv if PR_URL.fullmatch(arg)]
     if len(urls) != 1:
         parser.error("Supply one github.com pull request URL")

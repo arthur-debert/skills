@@ -34,12 +34,13 @@ merge it.
 5. **Babysit to green:** Use `babysit-pr` to monitor CI and review bots. Prove
    any fixes before pushing.
 6. **Stop at the gate:** Confirm on live GitHub that the PR is open, up to date
-   with the base branch, mergeable, auto-merge is off, required checks are
-   green, the last `council` round passed (run another if behavior code changed
-   after it), and review bots/human requests are resolved. Then remove any
-   `WIP:` and mark it ready (`gh pr ready`). Some CI jobs and review bots skip
-   drafts: wait for the checks and reviews the flip starts, then stop watching
-   and hand off.
+   with the base branch, mergeable, auto-merge is off, the checks and bots that
+   run on a draft are green, the last `council` round passed (run another if
+   behavior code changed after it), and review bots/human requests are resolved.
+   Then remove any `WIP:` and mark it ready (`gh pr ready`). Some CI jobs and
+   review bots start only then: wait for them. If they fail or bring real
+   findings, convert back to draft (`gh pr ready --undo`), fix, and repeat this
+   step. Then stop watching and hand off.
 
 ## WIP on pushback
 

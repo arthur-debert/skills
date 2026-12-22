@@ -31,11 +31,13 @@ assume this autonomy when the user explicitly says "full send".
 4. **Review:** Run `council` on the PR and fix its real findings.
 5. **Babysit to green:** Use `babysit-pr` to stay active through CI and review
    bots. Prove any fixes before pushing.
-6. **Merge:** When the merge gate passes, mark the PR ready (`gh pr ready`).
-   Some CI jobs and review bots skip drafts, so wait for the checks and reviews
-   the flip starts (`babysit-pr`) and check the gate again. Then merge via the
-   repo's normal method (never `--admin`). If a merge queue or auto-merge is
-   used, wait until GitHub shows the PR as merged.
+6. **Merge:** When the merge gate passes for every check and bot that runs on a
+   draft, mark the PR ready (`gh pr ready`). Some CI jobs and review bots start
+   only then: wait for them (`babysit-pr`) and check the full gate again. If
+   they fail or bring real findings, convert back to draft
+   (`gh pr ready --undo`), fix, and repeat this step. Then merge via the repo's
+   normal method (never `--admin`). If a merge queue or auto-merge is used, wait
+   until GitHub shows the PR as merged.
 7. **Report:** Share the PR link, merge commit, proof, and decisions made.
 
 ## Merge gate

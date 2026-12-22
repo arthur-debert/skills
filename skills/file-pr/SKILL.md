@@ -63,6 +63,8 @@ only when reviews are addressed and CI checks pass. If `gh pr create` fails
 because the GraphQL rate limit is used up, open it through REST with
 `gh api repos/<owner>/<repo>/pulls -f title=... -f head=... -f base=... -F draft=true -F body=@<file>`.
 If the user also asked to babysit it, continue with the `babysit-pr` skill.
+Otherwise, report that the PR is a draft and what is left before it can be
+marked ready.
 
 Do not post a follow-up PR comment unless it serves the user's request. When a
 comment is needed, use the `leaving-pr-comments` skill.

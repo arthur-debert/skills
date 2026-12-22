@@ -19,8 +19,9 @@ Fetch latest `origin` and verify against live GitHub and the current default
 branch:
 
 - Was our PR already merged or closed?
-- Does the problem still exist on the default branch (not fixed, removed, or
-  obsoleted by newer architecture)?
+- Does the problem still exist on the PR's base branch (not fixed, removed, or
+  obsoleted by newer architecture)? A backport can still be needed on its
+  release branch after the fix landed on the default branch.
 - Is a core teammate already further along (merged fix or further-along open
   PR)?
 - Is it still significant enough to deserve the user's attention?
