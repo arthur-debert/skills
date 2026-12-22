@@ -219,7 +219,7 @@ def identity(row):
 
 def right_hunks(patch):
     hunks = []
-    for line in patch.splitlines():
+    for line in patch.split("\n"):
         header = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", line)
         if header:
             # Count only lines actually provided; GitHub can truncate a patch.
